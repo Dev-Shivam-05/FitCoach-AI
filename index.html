@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FitCoach AI - Your Personal Fitness & Nutrition Assistant</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .message {
+            animation: fadeIn 0.3s ease-out;
+        }
+        .chat-container {
+            height: 400px;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+        
+        /* Mobile optimized chat height */
+        @media (min-width: 768px) {
+            .chat-container {
+                height: 500px;
+            }
+        }
+        
+        .chat-container::-webkit-scrollbar {
+            width: 6px;
+        }
+        .chat-container::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        .chat-container::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 10px;
+        }
+        .chat-container::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+        .pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        .typing-indicator {
+            display: inline-block;
+        }
+        .typing-indicator span {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: white;
+            margin: 0 2px;
+            animation: typing 1.4s infinite;
+        }
+        .typing-indicator span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+        .typing-indicator span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+        @keyframes typing {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-10px); }
+        }
+        
+        /* Mobile-specific optimizations */
+        @media (max-width: 640px) {
+            .message-bubble {
+                max-width: 85% !important;
+                font-size: 0.9rem;
+            }
+            
+            .quick-option-btn {
+                font-size: 0.85rem;
+                padding: 0.5rem 0.75rem;
+            }
+            
+            .stat-card {
+                padding: 0.75rem !important;
+            }
+            
+            .stat-value {
+                font-size: 1.5rem !important;
+            }
+        }
+        
+        /* Prevent zoom on input focus (iOS) */
+        @media (max-width: 640px) {
+            input[type="text"] {
+                font-size: 16px !important;
+            }
+        }
+        
+        /* Better touch targets for mobile */
+        button {
+            min-height: 44px;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-purple-50 min-h-screen">
+    <div class="container mx-auto px-3 sm:px-4 py-4 sm:py-8 max-w-4xl">
+        <!-- Header -->
+        <div class="text-center mb-4 sm:mb-8">
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-800 mb-2">💪 FitCoach AI</h1>
+            <p class="text-sm sm:text-base text-gray-600">Your Personal Fitness Assistant</p>
+        </div>
+
+        <!-- Chat Container -->
+        <div class="bg-white rounded-xl sm:rounded-2xl shadow-2xl p-3 sm:p-6 mb-3 sm:mb-4">
+            <div id="chatContainer" class="chat-container space-y-3 sm:space-y-4 mb-3 sm:mb-4">
+                <!-- Messages will appear here -->
+            </div>
+            
+            <!-- Input Area -->
+            <div id="inputArea" class="flex gap-2">
+                <input 
+                    type="text" 
+                    id="userInput" 
+                    placeholder="Type your message..." 
+                    class="flex-1 px-3 sm:px-4 py-2 sm:py-3 text-base border-2 border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+                    onkeypress="handleKeyPress(event)"
+                >
+                <button 
+                    onclick="sendMessage()" 
+                    class="bg-blue-600 text-white px-4 sm:px-6 py-2 sm:py-3 rounded-lg hover:bg-blue-700 active:bg-blue-800 transition font-semibold text-sm sm:text-base"
+                >
+                    Send
+                </button>
+            </div>
+
+            <!-- Quick Options (shown when appropriate) -->
+            <div id="quickOptions" class="mt-3 sm:mt-4 flex flex-wrap gap-2 justify-center"></div>
+        </div>
+
+        <!-- Workout Schedule Display -->
+        <div id="scheduleContainer" class="hidden bg-white rounded-xl sm:rounded-2xl shadow-2xl p-3 sm:p-6 mb-3 sm:mb-4">
+            <h2 class="text-xl sm:text-2xl font-bold text-gray-800 mb-3 sm:mb-4">📅 Your 7-Day Workout Schedule</h2>
+            <div id="scheduleContent"></div>
+        </div>
+
+        <!-- User Stats Display -->
+        <div id="statsContainer" class="hidden bg-white rounded-xl sm:rounded-2xl shadow-2xl p-3 sm:p-6 mt-3 sm:mt-4">
+            <h2 class="text-xl sm:text-2xl font-bold text-gray-800 mb-3 sm:mb-4">📊 Your Profile</h2>
+            <div id="statsContent" class="grid grid-cols-2 gap-2 sm:gap-4"></div>
+        </div>
+    </div>
+
+    <script>
+        // User data storage
+        let userData = {
+            weight: null,
+            height: null,
+            age: null,
+            level: null,
+            bmi: null,
+            dietType: null,
+            healthIssues: [],
+            goals: []
+        };
+
+        // Conversation state
+        let conversationStep = 0;
+        let awaitingInput = false;
+
+        // Chat functions
+        function addMessage(text, isBot = true, isHTML = false) {
+            const chatContainer = document.getElementById('chatContainer');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message flex ${isBot ? 'justify-start' : 'justify-end'}`;
+            
+            const bubble = document.createElement('div');
+            bubble.className = `max-w-[80%] px-4 py-3 rounded-2xl ${
+                isBot 
+                    ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white' 
+                    : 'bg-gray-200 text-gray-800'
+            }`;
+            
+            if (isHTML) {
+                bubble.innerHTML = text;
+            } else {
+                bubble.textContent = text;
+            }
+            
+            messageDiv.appendChild(bubble);
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function showQuickOptions(options) {
+            const quickOptions = document.getElementById('quickOptions');
+            quickOptions.innerHTML = '';
+            
+            options.forEach(option => {
+                const button = document.createElement('button');
+                button.className = 'bg-purple-100 text-purple-700 px-4 py-2 rounded-full hover:bg-purple-200 transition font-medium';
+                button.textContent = option;
+                button.onclick = () => selectOption(option);
+                quickOptions.appendChild(button);
+            });
+        }
+
+        function hideQuickOptions() {
+            document.getElementById('quickOptions').innerHTML = '';
+        }
+
+        function selectOption(option) {
+            addMessage(option, false);
+            hideQuickOptions();
+            processUserInput(option);
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('userInput');
+            const message = input.value.trim();
+            
+            if (message === '') return;
+            
+            addMessage(message, false);
+            input.value = '';
+            hideQuickOptions();
+            
+            setTimeout(() => {
+                processUserInput(message);
+            }, 500);
+        }
+
+        function processUserInput(input) {
+            switch(conversationStep) {
+                case 0:
+                    // Initial greeting
+                    conversationStep++;
+                    askForWeight();
+                    break;
+                case 1:
+                    // Receiving weight
+                    const weight = parseFloat(input);
+                    if (isNaN(weight) || weight <= 0 || weight > 500) {
+                        addMessage("Hmm, that doesn't seem like a valid weight. Please enter your weight in kilograms (e.g., 70)");
+                    } else {
+                        userData.weight = weight;
+                        conversationStep++;
+                        askForHeight();
+                    }
+                    break;
+                case 2:
+                    // Receiving height
+                    const height = parseFloat(input);
+                    if (isNaN(height) || height <= 0 || height > 300) {
+                        addMessage("That doesn't look like a valid height. Please enter your height in centimeters (e.g., 175)");
+                    } else {
+                        userData.height = height;
+                        conversationStep++;
+                        askForAge();
+                    }
+                    break;
+                case 3:
+                    // Receiving age
+                    const age = parseInt(input);
+                    if (isNaN(age) || age < 10 || age > 100) {
+                        addMessage("Please enter a valid age between 10 and 100 years.");
+                    } else {
+                        userData.age = age;
+                        conversationStep++;
+                        performHealthAnalysis();
+                    }
+                    break;
+                case 4:
+                    // Receiving fitness level
+                    const level = input.toLowerCase();
+                    if (level.includes('beginner') || level.includes('begin')) {
+                        userData.level = 'beginner';
+                        conversationStep++;
+                        askForDietPreference();
+                    } else if (level.includes('intermediate') || level.includes('inter')) {
+                        userData.level = 'intermediate';
+                        conversationStep++;
+                        askForDietPreference();
+                    } else if (level.includes('professional') || level.includes('pro') || level.includes('advanced')) {
+                        userData.level = 'professional';
+                        conversationStep++;
+                        askForDietPreference();
+                    } else {
+                        addMessage("I didn't quite catch that. Please choose one of the options above.");
+                    }
+                    break;
+                case 5:
+                    // Receiving diet preference
+                    const diet = input.toLowerCase();
+                    if (diet.includes('veg') && !diet.includes('non')) {
+                        userData.dietType = 'vegetarian';
+                        conversationStep++;
+                        generateCompleteProgram();
+                    } else if (diet.includes('non') || diet.includes('meat') || diet.includes('chicken') || diet.includes('fish')) {
+                        userData.dietType = 'non-vegetarian';
+                        conversationStep++;
+                        generateCompleteProgram();
+                    } else if (diet.includes('vegan')) {
+                        userData.dietType = 'vegan';
+                        conversationStep++;
+                        generateCompleteProgram();
+                    } else {
+                        addMessage("I didn't quite catch that. Please choose one of the diet options above.");
+                    }
+                    break;
+                default:
+                    addMessage("Your complete fitness and nutrition program is ready! Feel free to ask me any questions about your journey! 💪🥗");
+            }
+        }
+
+        function askForWeight() {
+            setTimeout(() => {
+                addMessage("Great! Let's get to know you better. 🎯");
+            }, 500);
+            setTimeout(() => {
+                addMessage("First, what's your current weight in kilograms? (e.g., 70)");
+            }, 1500);
+        }
+
+        function askForHeight() {
+            setTimeout(() => {
+                addMessage(`Awesome! ${userData.weight}kg noted. 📝`);
+            }, 500);
+            setTimeout(() => {
+                addMessage("Now, what's your height in centimeters? (e.g., 175)");
+            }, 1500);
+        }
+
+        function askForAge() {
+            setTimeout(() => {
+                addMessage(`Perfect! ${userData.height}cm recorded. 📏`);
+            }, 500);
+            setTimeout(() => {
+                addMessage("How old are you?");
+            }, 1500);
+        }
+
+        function calculateBMI() {
+            const heightInMeters = userData.height / 100;
+            userData.bmi = (userData.weight / (heightInMeters * heightInMeters)).toFixed(1);
+            
+            let bmiCategory = '';
+            if (userData.bmi < 18.5) bmiCategory = 'Underweight';
+            else if (userData.bmi < 25) bmiCategory = 'Normal weight';
+            else if (userData.bmi < 30) bmiCategory = 'Overweight';
+            else bmiCategory = 'Obese';
+            
+            setTimeout(() => {
+                addMessage(`Great! I've calculated your BMI: ${userData.bmi} (${bmiCategory}) 📊`);
+                displayUserStats();
+            }, 500);
+        }
+
+        function askForLevel() {
+            setTimeout(() => {
+                addMessage("Now, what's your fitness level? This will help me create the perfect workout plan for you! 💪");
+                showQuickOptions(['Beginner', 'Intermediate', 'Professional']);
+            }, 1500);
+        }
+
+        function displayUserStats() {
+            const statsContainer = document.getElementById('statsContainer');
+            const statsContent = document.getElementById('statsContent');
+            
+            statsContent.innerHTML = `
+                <div class="bg-blue-50 p-4 rounded-lg text-center">
+                    <div class="text-3xl font-bold text-blue-600">${userData.weight}kg</div>
+                    <div class="text-sm text-gray-600 mt-1">Weight</div>
+                </div>
+                <div class="bg-purple-50 p-4 rounded-lg text-center">
+                    <div class="text-3xl font-bold text-purple-600">${userData.height}cm</div>
+                    <div class="text-sm text-gray-600 mt-1">Height</div>
+                </div>
+                <div class="bg-green-50 p-4 rounded-lg text-center">
+                    <div class="text-3xl font-bold text-green-600">${userData.age}yr</div>
+                    <div class="text-sm text-gray-600 mt-1">Age</div>
+                </div>
+                <div class="bg-orange-50 p-4 rounded-lg text-center">
+                    <div class="text-3xl font-bold text-orange-600">${userData.bmi}</div>
+                    <div class="text-sm text-gray-600 mt-1">BMI</div>
+                </div>
+            `;
+            
+            statsContainer.classList.remove('hidden');
+        }
+
+        function generateWorkoutPlan() {
+            setTimeout(() => {
+                addMessage(`Excellent choice! I'm creating a ${userData.level} level workout plan tailored just for you... ⚡`);
+            }, 500);
+            
+            setTimeout(() => {
+                const plan = createWeeklyPlan(userData.level);
+                displayWorkoutSchedule(plan);
+                addMessage("Your personalized 7-day workout schedule is ready! 🎉 Scroll down to see it.");
+            }, 2000);
+            
+            setTimeout(() => {
+                provideMotivation();
+            }, 3000);
+        }
+
+        function createWeeklyPlan(level) {
+            const plans = {
+                beginner: [
+                    {
+                        day: 'Monday',
+                        focus: 'Full Body Introduction',
+                        exercises: [
+                            { name: 'Warm-up: Light walking', duration: '5 min' },
+                            { name: 'Bodyweight Squats', sets: '3 sets', reps: '10 reps' },
+                            { name: 'Wall Push-ups', sets: '3 sets', reps: '8 reps' },
+                            { name: 'Plank', sets: '3 sets', reps: '20 seconds' },
+                            { name: 'Stretching', duration: '5 min' }
+                        ]
+                    },
+                    {
+                        day: 'Tuesday',
+                        focus: 'Cardio & Core',
+                        exercises: [
+                            { name: 'Brisk Walking', duration: '20 min' },
+                            { name: 'Knee Raises', sets: '3 sets', reps: '12 reps' },
+                            { name: 'Bird Dogs', sets: '3 sets', reps: '10 each side' },
+                            { name: 'Cool down stretch', duration: '5 min' }
+                        ]
+                    },
+                    {
+                        day: 'Wednesday',
+                        focus: 'Rest & Recovery',
+                        exercises: [
+                            { name: 'Light stretching', duration: '10 min' },
+                            { name: 'Gentle yoga or meditation', duration: '15 min' }
+                        ]
+                    },
+                    {
+                        day: 'Thursday',
+                        focus: 'Upper Body',
+                        exercises: [
+                            { name: 'Warm-up: Arm circles', duration: '3 min' },
+                            { name: 'Incline Push-ups', sets: '3 sets', reps: '10 reps' },
+                            { name: 'Arm Raises (no weights)', sets: '3 sets', reps: '12 reps' },
+                            { name: 'Superman Hold', sets: '3 sets', reps: '15 seconds' },
+                            { name: 'Stretching', duration: '5 min' }
+                        ]
+                    },
+                    {
+                        day: 'Friday',
+                        focus: 'Lower Body',
+                        exercises: [
+                            { name: 'Warm-up: Leg swings', duration: '3 min' },
+                            { name: 'Lunges', sets: '3 sets', reps: '8 each leg' },
+                            { name: 'Glute Bridges', sets: '3 sets', reps: '12 reps' },
+                            { name: 'Calf Raises', sets: '3 sets', reps: '15 reps' },
+                            { name: 'Stretching', duration: '5 min' }
+                        ]
+                    },
+                    {
+                        day: 'Saturday',
+                        focus: 'Active Recovery',
+                        exercises: [
+                            { name: 'Light walking or cycling', duration: '30 min' },
+                            { name: 'Full body stretching', duration: '10 min' }
+                        ]
+                    },
+                    {
+                        day: 'Sunday',
+                        focus: 'Complete Rest',
+                        exercises: [
+                            { name: 'Rest day - Focus on nutrition and hydration', duration: 'All day' },
+                            { name: 'Optional: Gentle walk', duration: '15 min' }
+                        ]
+                    }
+                ],
+                intermediate: [
+                    {
+                        day: 'Monday',
+                        focus: 'Upper Body Strength',
+                        exercises: [
+                            { name: 'Warm-up: Jump rope', duration: '5 min' },
+                            { name: 'Push-ups', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Dumbbell Rows', sets: '4 sets', reps: '12 reps' },
+                            { name: 'Shoulder Press', sets: '3 sets', reps: '12 reps' },
+                            { name: 'Tricep Dips', sets: '3 sets', reps: '12 reps' },
+                            { name: 'Bicep Curls', sets: '3 sets', reps: '15 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Tuesday',
+                        focus: 'HIIT Cardio',
+                        exercises: [
+                            { name: 'Warm-up: Dynamic stretches', duration: '5 min' },
+                            { name: 'Burpees', sets: '4 sets', reps: '12 reps' },
+                            { name: 'Mountain Climbers', sets: '4 sets', reps: '30 seconds' },
+                            { name: 'Jump Squats', sets: '4 sets', reps: '15 reps' },
+                            { name: 'High Knees', sets: '4 sets', reps: '45 seconds' },
+                            { name: 'Cool down jog', duration: '5 min' }
+                        ]
+                    },
+                    {
+                        day: 'Wednesday',
+                        focus: 'Lower Body Strength',
+                        exercises: [
+                            { name: 'Warm-up: Leg swings', duration: '5 min' },
+                            { name: 'Squats', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Romanian Deadlifts', sets: '4 sets', reps: '12 reps' },
+                            { name: 'Walking Lunges', sets: '3 sets', reps: '12 each leg' },
+                            { name: 'Leg Press or Bulgarian Split Squat', sets: '3 sets', reps: '12 reps' },
+                            { name: 'Calf Raises', sets: '4 sets', reps: '20 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Thursday',
+                        focus: 'Core & Abs',
+                        exercises: [
+                            { name: 'Plank', sets: '4 sets', reps: '45 seconds' },
+                            { name: 'Russian Twists', sets: '4 sets', reps: '20 reps' },
+                            { name: 'Bicycle Crunches', sets: '4 sets', reps: '20 reps' },
+                            { name: 'Leg Raises', sets: '3 sets', reps: '15 reps' },
+                            { name: 'Side Plank', sets: '3 sets', reps: '30 sec each side' }
+                        ]
+                    },
+                    {
+                        day: 'Friday',
+                        focus: 'Full Body Circuit',
+                        exercises: [
+                            { name: 'Warm-up: Light cardio', duration: '5 min' },
+                            { name: 'Kettlebell Swings', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Push-up to T', sets: '3 sets', reps: '10 reps' },
+                            { name: 'Goblet Squats', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Pull-ups or Lat Pulldowns', sets: '3 sets', reps: '10 reps' },
+                            { name: 'Box Jumps', sets: '3 sets', reps: '12 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Saturday',
+                        focus: 'Active Recovery - Cardio',
+                        exercises: [
+                            { name: 'Running or Cycling', duration: '30-40 min' },
+                            { name: 'Yoga or Pilates', duration: '20 min' },
+                            { name: 'Full body stretching', duration: '10 min' }
+                        ]
+                    },
+                    {
+                        day: 'Sunday',
+                        focus: 'Rest & Mobility',
+                        exercises: [
+                            { name: 'Rest day - Light activity only', duration: '' },
+                            { name: 'Foam rolling', duration: '15 min' },
+                            { name: 'Stretching routine', duration: '15 min' }
+                        ]
+                    }
+                ],
+                professional: [
+                    {
+                        day: 'Monday',
+                        focus: 'Heavy Upper Body (Push)',
+                        exercises: [
+                            { name: 'Dynamic warm-up', duration: '10 min' },
+                            { name: 'Bench Press', sets: '5 sets', reps: '5 reps (heavy)' },
+                            { name: 'Overhead Press', sets: '4 sets', reps: '6-8 reps' },
+                            { name: 'Incline Dumbbell Press', sets: '4 sets', reps: '8-10 reps' },
+                            { name: 'Weighted Dips', sets: '4 sets', reps: '10 reps' },
+                            { name: 'Cable Flyes', sets: '3 sets', reps: '12 reps' },
+                            { name: 'Tricep Pushdowns', sets: '4 sets', reps: '12 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Tuesday',
+                        focus: 'Heavy Lower Body (Squat Focus)',
+                        exercises: [
+                            { name: 'Dynamic warm-up & mobility', duration: '10 min' },
+                            { name: 'Back Squats', sets: '5 sets', reps: '5 reps (heavy)' },
+                            { name: 'Front Squats', sets: '4 sets', reps: '8 reps' },
+                            { name: 'Romanian Deadlifts', sets: '4 sets', reps: '10 reps' },
+                            { name: 'Bulgarian Split Squats', sets: '4 sets', reps: '10 each leg' },
+                            { name: 'Leg Extensions', sets: '3 sets', reps: '15 reps' },
+                            { name: 'Hamstring Curls', sets: '3 sets', reps: '15 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Wednesday',
+                        focus: 'HIIT & Core Conditioning',
+                        exercises: [
+                            { name: 'Sprint Intervals', duration: '20 min (30s on/30s off)' },
+                            { name: 'Weighted Plank', sets: '4 sets', reps: '60 seconds' },
+                            { name: 'Hanging Leg Raises', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Cable Woodchops', sets: '4 sets', reps: '12 each side' },
+                            { name: 'Ab Wheel Rollouts', sets: '4 sets', reps: '12 reps' },
+                            { name: 'Burpee Box Jumps', sets: '4 sets', reps: '10 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Thursday',
+                        focus: 'Upper Body (Pull)',
+                        exercises: [
+                            { name: 'Dynamic warm-up', duration: '10 min' },
+                            { name: 'Deadlifts', sets: '5 sets', reps: '5 reps (heavy)' },
+                            { name: 'Weighted Pull-ups', sets: '4 sets', reps: '8-10 reps' },
+                            { name: 'Barbell Rows', sets: '4 sets', reps: '8 reps' },
+                            { name: 'T-Bar Rows', sets: '4 sets', reps: '10 reps' },
+                            { name: 'Face Pulls', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Barbell Curls', sets: '4 sets', reps: '10 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Friday',
+                        focus: 'Lower Body (Deadlift Focus) & Power',
+                        exercises: [
+                            { name: 'Dynamic warm-up', duration: '10 min' },
+                            { name: 'Conventional Deadlifts', sets: '5 sets', reps: '5 reps (heavy)' },
+                            { name: 'Power Cleans', sets: '4 sets', reps: '6 reps' },
+                            { name: 'Barbell Hip Thrusts', sets: '4 sets', reps: '12 reps' },
+                            { name: 'Walking Lunges (weighted)', sets: '4 sets', reps: '12 each leg' },
+                            { name: 'Leg Press', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Standing Calf Raises', sets: '5 sets', reps: '20 reps' }
+                        ]
+                    },
+                    {
+                        day: 'Saturday',
+                        focus: 'Athletic Conditioning',
+                        exercises: [
+                            { name: 'Assault Bike or Rowing', duration: '30 min (varied intensity)' },
+                            { name: 'Sled Push/Pull', sets: '6 sets', reps: '40 meters' },
+                            { name: 'Battle Ropes', sets: '5 sets', reps: '45 seconds' },
+                            { name: 'Box Jumps', sets: '4 sets', reps: '15 reps' },
+                            { name: 'Mobility work', duration: '15 min' }
+                        ]
+                    },
+                    {
+                        day: 'Sunday',
+                        focus: 'Active Recovery & Mobility',
+                        exercises: [
+                            { name: 'Light swimming or cycling', duration: '30-45 min' },
+                            { name: 'Yoga or deep stretching', duration: '30 min' },
+                            { name: 'Foam rolling full body', duration: '20 min' },
+                            { name: 'Sauna/Ice bath (optional)', duration: '15 min' }
+                        ]
+                    }
+                ]
+            };
+            
+            return plans[level];
+        }
+
+        function displayWorkoutSchedule(plan) {
+            const scheduleContainer = document.getElementById('scheduleContainer');
+            const scheduleContent = document.getElementById('scheduleContent');
+            
+            let html = '<div class="space-y-3 sm:space-y-4">';
+            
+            plan.forEach((day, index) => {
+                const colors = ['blue', 'purple', 'green', 'orange', 'red', 'pink', 'indigo'];
+                const color = colors[index % colors.length];
+                
+                html += `
+                    <div class="border-2 border-${color}-200 rounded-lg p-3 sm:p-4 hover:shadow-lg transition">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 gap-2">
+                            <h3 class="text-lg sm:text-xl font-bold text-${color}-600">${day.day}</h3>
+                            <span class="bg-${color}-100 text-${color}-700 px-3 py-1 rounded-full text-xs sm:text-sm font-semibold self-start">${day.focus}</span>
+                        </div>
+                        <div class="space-y-2">
+                `;
+                
+                day.exercises.forEach(exercise => {
+                    html += `
+                        <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center bg-gray-50 p-2 sm:p-3 rounded gap-1">
+                            <span class="font-medium text-gray-800 text-sm sm:text-base">✓ ${exercise.name}</span>
+                            <span class="text-gray-600 text-xs sm:text-sm ml-4 sm:ml-0">
+                                ${exercise.sets ? exercise.sets + ' × ' : ''}
+                                ${exercise.reps || exercise.duration || ''}
+                            </span>
+                        </div>
+                    `;
+                });
+                
+                html += `
+                        </div>
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            
+            scheduleContent.innerHTML = html;
+            scheduleContainer.classList.remove('hidden');
+        }
+
+        function performHealthAnalysis() {
+            calculateBMI();
+            
+            setTimeout(() => {
+                addMessage("🔍 Let me analyze your health profile thoroughly...");
+            }, 1500);
+            
+            setTimeout(() => {
+                analyzeHealthIssues();
+            }, 2500);
+        }
+        
+        function analyzeHealthIssues() {
+            const heightInMeters = userData.height / 100;
+            const idealWeightMin = 18.5 * (heightInMeters * heightInMeters);
+            const idealWeightMax = 24.9 * (heightInMeters * heightInMeters);
+            
+            userData.healthIssues = [];
+            
+            // Analyze based on BMI, age, height, and weight relationships
+            let analysisMessage = "📋 <strong>Detailed Health Analysis:</strong><br><br>";
+            
+            // BMI Analysis
+            if (userData.bmi < 18.5) {
+                userData.healthIssues.push('underweight');
+                analysisMessage += "⚠️ <strong>Weight Concern:</strong> You are currently underweight (BMI: " + userData.bmi + ").<br>";
+                analysisMessage += "Your ideal weight range should be between " + idealWeightMin.toFixed(1) + "kg - " + idealWeightMax.toFixed(1) + "kg.<br><br>";
+                analysisMessage += "<strong>What this means:</strong><br>";
+                analysisMessage += "• Low body mass may indicate insufficient muscle and nutrient reserves<br>";
+                analysisMessage += "• You might feel fatigued more easily<br>";
+                analysisMessage += "• Higher risk of weakened immune system<br><br>";
+                analysisMessage += "<strong>My recommendation:</strong> Focus on muscle building exercises combined with a calorie surplus diet!<br><br>";
+            } else if (userData.bmi >= 25 && userData.bmi < 30) {
+                userData.healthIssues.push('overweight');
+                analysisMessage += "⚠️ <strong>Weight Concern:</strong> You are currently overweight (BMI: " + userData.bmi + ").<br>";
+                analysisMessage += "Your ideal weight range should be between " + idealWeightMin.toFixed(1) + "kg - " + idealWeightMax.toFixed(1) + "kg.<br><br>";
+                analysisMessage += "<strong>What this means:</strong><br>";
+                analysisMessage += "• Excess body fat may affect your energy levels<br>";
+                analysisMessage += "• Increased stress on joints during physical activities<br>";
+                analysisMessage += "• Higher risk of metabolic issues if not addressed<br><br>";
+                analysisMessage += "<strong>My recommendation:</strong> Combine cardio and strength training with a calorie deficit diet!<br><br>";
+            } else if (userData.bmi >= 30) {
+                userData.healthIssues.push('obese');
+                analysisMessage += "🚨 <strong>Weight Concern:</strong> You are currently in the obese category (BMI: " + userData.bmi + ").<br>";
+                analysisMessage += "Your ideal weight range should be between " + idealWeightMin.toFixed(1) + "kg - " + idealWeightMax.toFixed(1) + "kg.<br><br>";
+                analysisMessage += "<strong>What this means:</strong><br>";
+                analysisMessage += "• Significant excess body fat affecting overall health<br>";
+                analysisMessage += "• Important to start with low-impact exercises<br>";
+                analysisMessage += "• Medical consultation recommended alongside fitness program<br><br>";
+                analysisMessage += "<strong>My recommendation:</strong> We'll start gentle with walking, swimming, and gradual strength building!<br><br>";
+            } else {
+                analysisMessage += "✅ <strong>Great news!</strong> Your BMI (" + userData.bmi + ") is in the healthy range!<br>";
+                analysisMessage += "Your weight (" + userData.weight + "kg) is appropriate for your height (" + userData.height + "cm).<br><br>";
+            }
+            
+            // Age-related analysis
+            if (userData.age >= 50) {
+                userData.healthIssues.push('senior');
+                analysisMessage += "👴 <strong>Age Factor:</strong> At " + userData.age + " years, recovery and joint health are crucial.<br>";
+                analysisMessage += "• Focus on mobility and flexibility exercises<br>";
+                analysisMessage += "• Adequate rest between workouts is essential<br>";
+                analysisMessage += "• Strength training helps maintain bone density<br><br>";
+            } else if (userData.age >= 40) {
+                userData.healthIssues.push('middleAge');
+                analysisMessage += "💼 <strong>Age Factor:</strong> At " + userData.age + " years, metabolism may be slowing.<br>";
+                analysisMessage += "• Maintain muscle mass through resistance training<br>";
+                analysisMessage += "• Monitor nutrition carefully for optimal results<br>";
+                analysisMessage += "• Joint care becomes more important<br><br>";
+            } else if (userData.age <= 18) {
+                userData.healthIssues.push('youth');
+                analysisMessage += "🌟 <strong>Age Factor:</strong> At " + userData.age + " years, you have great growth potential!<br>";
+                analysisMessage += "• Focus on proper form to build good habits<br>";
+                analysisMessage += "• Ensure adequate nutrition for growth<br>";
+                analysisMessage += "• Don't overdo heavy weights yet<br><br>";
+            }
+            
+            // Height vs Weight proportion (additional analysis)
+            const weightHeightRatio = userData.weight / userData.height;
+            if (weightHeightRatio < 0.35 && userData.bmi < 18.5) {
+                analysisMessage += "📊 <strong>Body Composition Note:</strong> Your weight to height ratio suggests you may need to focus significantly on building muscle mass.<br><br>";
+            } else if (weightHeightRatio > 0.55 && userData.bmi > 25) {
+                analysisMessage += "📊 <strong>Body Composition Note:</strong> Your weight to height ratio indicates a focus on fat loss combined with muscle retention would be beneficial.<br><br>";
+            }
+            
+            if (userData.healthIssues.length === 0) {
+                analysisMessage += "🎯 <strong>Overall Assessment:</strong> You're in good health! Let's build on this foundation to achieve your fitness goals!<br>";
+            } else {
+                analysisMessage += "💪 <strong>My Promise:</strong> Don't worry! I'll create a safe, effective workout plan specifically designed to address your needs and help you achieve optimal health!<br>";
+            }
+            
+            addMessage(analysisMessage, true, true);
+            
+            setTimeout(() => {
+                displayUserStats();
+                askForLevel();
+            }, 1000);
+        }
+        
+        function askForDietPreference() {
+            setTimeout(() => {
+                addMessage("🥗 Now, let's talk about nutrition! What's your dietary preference?");
+            }, 500);
+            
+            setTimeout(() => {
+                addMessage("This will help me recommend the perfect meal plan and supplements for your fitness journey!");
+                showQuickOptions(['Vegetarian', 'Non-Vegetarian', 'Vegan']);
+            }, 1500);
+        }
+        
+        function generateCompleteProgram() {
+            setTimeout(() => {
+                addMessage("🎯 Perfect! Now I have everything I need to create your complete fitness transformation program!");
+            }, 500);
+            
+            setTimeout(() => {
+                addMessage("⚡ Generating your personalized workout schedule...");
+            }, 1500);
+            
+            setTimeout(() => {
+                const plan = createWeeklyPlan(userData.level, userData.healthIssues);
+                displayWorkoutSchedule(plan);
+                addMessage("✅ Your personalized 7-day workout schedule is ready! Scroll down to see it.");
+            }, 3000);
+            
+            setTimeout(() => {
+                provideNutritionGuidance();
+            }, 4000);
+            
+            setTimeout(() => {
+                provideMotivation();
+            }, 6000);
+        }
+        
+        function provideNutritionGuidance() {
+            addMessage("🍽️ Now, let me provide you with nutritional guidance based on your profile and goals...");
+            
+            setTimeout(() => {
+                const nutritionPlan = createNutritionPlan();
+                displayNutritionPlan(nutritionPlan);
+            }, 1500);
+        }
+        
+        function createNutritionPlan() {
+            const heightInMeters = userData.height / 100;
+            const bmr = userData.age < 18 ? 
+                (10 * userData.weight + 6.25 * userData.height - 5 * userData.age + 5) :
+                (10 * userData.weight + 6.25 * userData.height - 5 * userData.age + 5);
+            
+            let calorieMultiplier = 1.55; // Moderate activity
+            if (userData.level === 'professional') calorieMultiplier = 1.725; // Very active
+            else if (userData.level === 'beginner') calorieMultiplier = 1.375; // Lightly active
+            
+            let dailyCalories = Math.round(bmr * calorieMultiplier);
+            
+            // Adjust based on health issues
+            if (userData.healthIssues.includes('underweight')) {
+                dailyCalories += 500; // Calorie surplus
+                userData.goals.push('Weight Gain & Muscle Building');
+            } else if (userData.healthIssues.includes('overweight') || userData.healthIssues.includes('obese')) {
+                dailyCalories -= 500; // Calorie deficit
+                userData.goals.push('Fat Loss & Health Improvement');
+            } else {
+                userData.goals.push('Muscle Toning & Fitness Maintenance');
+            }
+            
+            const protein = Math.round((userData.weight * 2) * 10) / 10; // 2g per kg
+            const fats = Math.round((dailyCalories * 0.25) / 9); // 25% of calories
+            const carbs = Math.round((dailyCalories - (protein * 4) - (fats * 9)) / 4);
+            
+            return {
+                calories: dailyCalories,
+                protein: protein,
+                carbs: carbs,
+                fats: fats,
+                meals: generateMealPlan(userData.dietType, userData.healthIssues),
+                supplements: generateSupplementPlan(userData.healthIssues, userData.age),
+                hydration: calculateHydration()
+            };
+        }
+        
+        function generateMealPlan(dietType, healthIssues) {
+            const isUnderweight = healthIssues.includes('underweight');
+            const isOverweight = healthIssues.includes('overweight') || healthIssues.includes('obese');
+            
+            const mealPlans = {
+                vegetarian: {
+                    breakfast: isUnderweight ? 
+                        ["Oatmeal with banana, nuts & honey", "Whole grain toast with peanut butter", "Greek yogurt with granola & berries", "Paneer sandwich with avocado"] :
+                        ["Oatmeal with berries", "Whole grain toast with avocado", "Greek yogurt with chia seeds", "Vegetable poha"],
+                    lunch: isUnderweight ?
+                        ["Dal, brown rice, mixed vegetables, paneer curry", "Chickpea curry with quinoa & salad", "Rajma with rice, cucumber raita", "Vegetable biryani with raita & paneer"] :
+                        ["Dal, brown rice & vegetables", "Chickpea salad with quinoa", "Mixed bean curry with roti", "Grilled vegetables with brown rice"],
+                    snacks: isUnderweight ?
+                        ["Mixed nuts & dried fruits", "Protein smoothie with banana", "Hummus with whole wheat pita", "Cheese & crackers"] :
+                        ["Mixed nuts (small portion)", "Fruits with Greek yogurt", "Hummus with veggies", "Roasted chickpeas"],
+                    dinner: isUnderweight ?
+                        ["Paneer tikka with roti & dal", "Vegetable pasta with cheese", "Mixed vegetables, chapati & dal", "Tofu stir-fry with brown rice"] :
+                        ["Grilled paneer with vegetables", "Vegetable soup with salad", "Tofu curry with roti", "Mixed vegetable stir-fry"]
+                },
+                'non-vegetarian': {
+                    breakfast: isUnderweight ?
+                        ["Eggs (3) with whole grain toast & avocado", "Chicken sausage with oatmeal", "Egg burrito with cheese", "Salmon with scrambled eggs"] :
+                        ["Boiled eggs (2) with toast", "Egg white omelet with vegetables", "Grilled chicken with oatmeal", "Poached eggs with salad"],
+                    lunch: isUnderweight ?
+                        ["Grilled chicken breast, brown rice & vegetables", "Fish curry with rice & dal", "Chicken biryani with raita", "Beef stir-fry with quinoa & salad"] :
+                        ["Grilled chicken with quinoa & salad", "Fish with brown rice & vegetables", "Chicken curry with roti", "Lean beef with mixed vegetables"],
+                    snacks: isUnderweight ?
+                        ["Protein shake with banana", "Greek yogurt with nuts", "Tuna sandwich", "Chicken breast strips"] :
+                        ["Boiled eggs", "Greek yogurt", "Grilled chicken strips", "Protein shake"],
+                    dinner: isUnderweight ?
+                        ["Salmon with sweet potato & broccoli", "Chicken tikka with roti & salad", "Lamb curry with rice", "Grilled fish with quinoa & vegetables"] :
+                        ["Grilled fish with vegetables", "Chicken breast with salad", "Turkey with steamed vegetables", "Baked fish with brown rice"]
+                },
+                vegan: {
+                    breakfast: isUnderweight ?
+                        ["Oatmeal with almond butter, banana & seeds", "Smoothie bowl with granola & nuts", "Avocado toast with chickpeas", "Tofu scramble with whole grain toast"] :
+                        ["Oatmeal with berries & seeds", "Green smoothie with protein powder", "Whole grain toast with avocado", "Chia pudding with fruits"],
+                    lunch: isUnderweight ?
+                        ["Lentil curry, brown rice & vegetables", "Quinoa bowl with tofu & nuts", "Bean burrito with guacamole", "Chickpea pasta with vegetables & tahini"] :
+                        ["Lentil soup with salad", "Quinoa with mixed vegetables", "Black bean salad", "Tofu stir-fry with vegetables"],
+                    snacks: isUnderweight ?
+                        ["Mixed nuts & seeds", "Hummus with pita bread", "Protein smoothie with almond milk", "Energy balls with dates & nuts"] :
+                        ["Fresh fruits", "Raw vegetables with hummus", "Almonds (small portion)", "Rice cakes with almond butter"],
+                    dinner: isUnderweight ?
+                        ["Tofu curry with brown rice", "Lentil stew with quinoa", "Chickpea curry with roti & salad", "Buddha bowl with tahini dressing"] :
+                        ["Grilled tofu with vegetables", "Lentil soup", "Mixed bean curry", "Vegetable stir-fry"]
+                }
+            };
+            
+            return mealPlans[dietType];
+        }
+        
+        function generateSupplementPlan(healthIssues, age) {
+            const supplements = [];
+            
+            // Universal supplements
+            supplements.push({
+                name: "Multivitamin",
+                dosage: "1 tablet daily with breakfast",
+                purpose: "Fills nutritional gaps and supports overall health"
+            });
+            
+            supplements.push({
+                name: "Omega-3 (Fish Oil or Flaxseed Oil)",
+                dosage: "1000mg daily",
+                purpose: "Supports heart health, reduces inflammation, aids recovery"
+            });
+            
+            // Based on health issues
+            if (healthIssues.includes('underweight')) {
+                supplements.push({
+                    name: "Whey/Plant Protein Powder",
+                    dosage: "30-40g post-workout & before bed",
+                    purpose: "Increases protein intake for muscle building"
+                });
+                supplements.push({
+                    name: "Creatine Monohydrate",
+                    dosage: "5g daily",
+                    purpose: "Enhances muscle growth and strength gains"
+                });
+            }
+            
+            if (healthIssues.includes('overweight') || healthIssues.includes('obese')) {
+                supplements.push({
+                    name: "Protein Powder (Low Calorie)",
+                    dosage: "20-30g post-workout",
+                    purpose: "Supports muscle retention during fat loss"
+                });
+                supplements.push({
+                    name: "Green Tea Extract",
+                    dosage: "500mg twice daily",
+                    purpose: "Boosts metabolism and aids fat burning"
+                });
+            }
+            
+            if (age >= 40) {
+                supplements.push({
+                    name: "Vitamin D3",
+                    dosage: "2000-4000 IU daily",
+                    purpose: "Supports bone health and immune function"
+                });
+                supplements.push({
+                    name: "Glucosamine & Chondroitin",
+                    dosage: "1500mg/1200mg daily",
+                    purpose: "Supports joint health and mobility"
+                });
+            }
+            
+            supplements.push({
+                name: "Magnesium",
+                dosage: "400mg before bed",
+                purpose: "Improves sleep quality and muscle recovery"
+            });
+            
+            return supplements;
+        }
+        
+        function calculateHydration() {
+            return Math.round((userData.weight * 35) / 1000 * 10) / 10; // 35ml per kg body weight
+        }
+        
+        function displayNutritionPlan(plan) {
+            const nutritionHTML = `
+                <div class="bg-gradient-to-r from-green-50 to-blue-50 rounded-xl sm:rounded-2xl shadow-2xl p-3 sm:p-6 mt-3 sm:mt-4">
+                    <h2 class="text-xl sm:text-2xl font-bold text-gray-800 mb-3 sm:mb-4">🥗 Your Personalized Nutrition Plan</h2>
+                    
+                    <div class="bg-white rounded-lg p-3 sm:p-4 mb-3 sm:mb-4">
+                        <h3 class="text-lg sm:text-xl font-semibold text-green-600 mb-3">📊 Daily Macros</h3>
+                        <div class="grid grid-cols-2 gap-2 sm:gap-3">
+                            <div class="bg-green-100 p-2 sm:p-3 rounded-lg text-center">
+                                <div class="text-xl sm:text-2xl font-bold text-green-700">${plan.calories}</div>
+                                <div class="text-xs sm:text-sm text-gray-600">Calories/day</div>
+                            </div>
+                            <div class="bg-blue-100 p-2 sm:p-3 rounded-lg text-center">
+                                <div class="text-xl sm:text-2xl font-bold text-blue-700">${plan.protein}g</div>
+                                <div class="text-xs sm:text-sm text-gray-600">Protein</div>
+                            </div>
+                            <div class="bg-orange-100 p-2 sm:p-3 rounded-lg text-center">
+                                <div class="text-xl sm:text-2xl font-bold text-orange-700">${plan.carbs}g</div>
+                                <div class="text-xs sm:text-sm text-gray-600">Carbs</div>
+                            </div>
+                            <div class="bg-yellow-100 p-2 sm:p-3 rounded-lg text-center">
+                                <div class="text-xl sm:text-2xl font-bold text-yellow-700">${plan.fats}g</div>
+                                <div class="text-xs sm:text-sm text-gray-600">Fats</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-lg p-3 sm:p-4 mb-3 sm:mb-4">
+                        <h3 class="text-lg sm:text-xl font-semibold text-purple-600 mb-3">🍽️ ${userData.dietType.charAt(0).toUpperCase() + userData.dietType.slice(1)} Meals</h3>
+                        <div class="space-y-3">
+                            <div class="border-l-4 border-orange-500 pl-2 sm:pl-3">
+                                <div class="font-semibold text-orange-600 text-sm sm:text-base">Breakfast:</div>
+                                ${plan.meals.breakfast.map(meal => `<div class="text-xs sm:text-sm text-gray-700 mt-1">• ${meal}</div>`).join('')}
+                            </div>
+                            <div class="border-l-4 border-green-500 pl-2 sm:pl-3">
+                                <div class="font-semibold text-green-600 text-sm sm:text-base">Lunch:</div>
+                                ${plan.meals.lunch.map(meal => `<div class="text-xs sm:text-sm text-gray-700 mt-1">• ${meal}</div>`).join('')}
+                            </div>
+                            <div class="border-l-4 border-purple-500 pl-2 sm:pl-3">
+                                <div class="font-semibold text-purple-600 text-sm sm:text-base">Snacks:</div>
+                                ${plan.meals.snacks.map(meal => `<div class="text-xs sm:text-sm text-gray-700 mt-1">• ${meal}</div>`).join('')}
+                            </div>
+                            <div class="border-l-4 border-blue-500 pl-2 sm:pl-3">
+                                <div class="font-semibold text-blue-600 text-sm sm:text-base">Dinner:</div>
+                                ${plan.meals.dinner.map(meal => `<div class="text-xs sm:text-sm text-gray-700 mt-1">• ${meal}</div>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-lg p-3 sm:p-4 mb-3 sm:mb-4">
+                        <h3 class="text-lg sm:text-xl font-semibold text-red-600 mb-3">💊 Supplements</h3>
+                        <div class="space-y-2">
+                            ${plan.supplements.map(sup => `
+                                <div class="bg-red-50 p-2 sm:p-3 rounded-lg">
+                                    <div class="font-semibold text-gray-800 text-sm sm:text-base">${sup.name}</div>
+                                    <div class="text-xs sm:text-sm text-gray-600 mt-1">📋 ${sup.dosage}</div>
+                                    <div class="text-xs sm:text-sm text-gray-500 italic mt-1">✓ ${sup.purpose}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                    
+                    <div class="bg-gradient-to-r from-blue-100 to-cyan-100 rounded-lg p-3 sm:p-4">
+                        <h3 class="text-lg sm:text-xl font-semibold text-blue-700 mb-2">💧 Hydration Goal</h3>
+                        <div class="text-2xl sm:text-3xl font-bold text-blue-800">${plan.hydration} Liters/day</div>
+                        <div class="text-xs sm:text-sm text-gray-600 mt-1">About ${Math.round(plan.hydration * 4)} glasses of water</div>
+                    </div>
+                </div>
+            `;
+            
+            const container = document.createElement('div');
+            container.innerHTML = nutritionHTML;
+            document.querySelector('.container').appendChild(container);
+            
+            setTimeout(() => {
+                container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 500);
+        }
+
+        function provideMotivation() {
+            const motivations = {
+                beginner: "Remember, every expert was once a beginner! Take it slow, focus on form, and be consistent. You've got this! 💪",
+                intermediate: "You're doing great! Push yourself but listen to your body. Consistency and progressive overload are key to your success! 🔥",
+                professional: "Beast mode activated! Your dedication is inspiring. Remember to prioritize recovery as much as training. Dominate! 🏆"
+            };
+            
+            addMessage(motivations[userData.level]);
+            
+            setTimeout(() => {
+                let personalizedTip = "";
+                if (userData.healthIssues.includes('underweight')) {
+                    personalizedTip = "🎯 Your Goal: Eat in a calorie surplus, focus on progressive overload, and be patient with muscle growth!";
+                } else if (userData.healthIssues.includes('overweight') || userData.healthIssues.includes('obese')) {
+                    personalizedTip = "🎯 Your Goal: Stay consistent with cardio, maintain a calorie deficit, and celebrate small victories!";
+                } else {
+                    personalizedTip = "🎯 Your Goal: Maintain your healthy lifestyle, challenge yourself regularly, and keep improving!";
+                }
+                addMessage(personalizedTip);
+            }, 2000);
+            
+            setTimeout(() => {
+                addMessage("📸 Pro Tip: Take 'before' photos and measurements today. You'll thank yourself in 12 weeks! 💪✨");
+            }, 4000);
+        }
+
+        // Initialize the app
+        function init() {
+            setTimeout(() => {
+                addMessage("Hello! 👋 I'm FitCoach AI, your personal fitness assistant!");
+            }, 500);
+            
+            setTimeout(() => {
+                addMessage("I'm here to help you achieve your fitness goals by creating a personalized workout plan tailored to YOUR body and experience level! 🎯");
+            }, 1500);
+            
+            setTimeout(() => {
+                addMessage("Ready to start your fitness journey? Let's begin! Type anything to continue...");
+            }, 2500);
+        }
+
+        // Start the app when page loads
+        window.onload = init;
+    </script>
+</body>
+</html>
